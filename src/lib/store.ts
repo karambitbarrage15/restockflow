@@ -1,9 +1,13 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { AppState } from "../types/domain.ts";
 import { createSeedState } from "../data/seed.ts";
 
-const STORE_PATH = path.join(process.cwd(), "data", "store.json");
+const STORE_PATH =
+  process.env.VERCEL === "1" || process.env.NOW_REGION
+    ? path.join(os.tmpdir(), "restockflow-data", "store.json")
+    : path.join(process.cwd(), "data", "store.json");
 
 const globalLock = globalThis as typeof globalThis & {
   __rfWriteQueue?: Promise<unknown>;
