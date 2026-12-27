@@ -1,0 +1,212 @@
+{
+  "name": "RestockFlow — Automated Stock-Out & Urgent Supplier Voice Call",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "restockflow-order",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "rf-node-webhook",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "restockflow-order"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/webhooks/order",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ externalOrderId: $json.body?.externalOrderId || $json.externalOrderId, channel: $json.body?.channel || $json.channel || 'Webhook', skuCode: $json.body?.skuCode || $json.skuCode, qty: Number($json.body?.qty || $json.qty), slaHours: Number($json.body?.slaHours || $json.slaHours || 48), customerRef: $json.body?.customerRef || $json.customerRef }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "rf-node-order-api",
+      "name": "POST Order Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-alert-not-dup",
+              "leftValue": "={{ $json.alert !== null && !$json.duplicate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "rf-node-if-alert",
+      "name": "IF Alert & Not Duplicate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=*[RestockFlow]* {{ $json.alert.title }}\n\n{{ $json.alert.message }}",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "rf-node-telegram",
+      "name": "Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [980, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-urgent-sla",
+              "leftValue": "={{ Boolean($json.order && $json.order.slaHours <= 6 && $json.purchaseOrder) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "rf-node-if-urgent",
+      "name": "IF Urgent SLA <= 6h",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [980, 420]
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "minutes"
+      },
+      "id": "rf-node-wait",
+      "name": "Wait 15m",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1220, 420],
+      "webhookId": "restockflow-wait-15m"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/outreach/voice-call",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'trigger', poId: $json.purchaseOrder.id, supplierId: $json.purchaseOrder.supplierId, skuCode: $json.purchaseOrder.skuCode }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "rf-node-voice-api",
+      "name": "POST Outbound Voice Call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1460, 420]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "POST Order Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Order Webhook": {
+      "main": [
+        [
+          {
+            "node": "IF Alert & Not Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Alert & Not Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Telegram Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF Urgent SLA <= 6h",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "IF Urgent SLA <= 6h": {
+      "main": [
+        [
+          {
+            "node": "Wait 15m",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Wait 15m": {
+      "main": [
+        [
+          {
+            "node": "POST Outbound Voice Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
